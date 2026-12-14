@@ -1,4 +1,4 @@
-package com.example.tienlen.client.rmi;
+package com.example.tienlen.client.network.rmi;
 
 import com.example.tienlen.common.network.Message;
 import com.example.tienlen.common.rmi.ITienLenClientCallback;

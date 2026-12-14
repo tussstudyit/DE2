@@ -1,5 +1,6 @@
 package com.example.tienlen.client.ui;
 
+import com.example.tienlen.common.network.NetworkUtil;
 import java.util.Random;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -13,9 +14,11 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
-/** Màn hình vào bàn gọn, tập trung vào tên, số người và mã bàn. */
+/** Màn hình sảnh chờ thuần Java RMI, tối ưu kết nối LAN / Hotspot điện thoại (2-4 laptop). */
 public class LobbyView extends StackPane {
     private final TextField nameField = new TextField();
+    private final TextField serverHostField = new TextField();
+    private final Button testConnectionButton = new Button("Thử");
     private final ComboBox<String> modeCombo = new ComboBox<>();
     private final TextField roomIdField = new TextField();
     private final Button randomCodeButton = new Button("Đổi mã");
@@ -31,11 +34,21 @@ public class LobbyView extends StackPane {
 
         Label title = new Label("Tiến Lên Online");
         title.getStyleClass().add("lobby-title");
-        Label subtitle = new Label("Vào bàn cùng bạn bè");
+        Label subtitle = new Label("Java RMI — Mạng LAN / Hotspot điện thoại");
         subtitle.getStyleClass().add("lobby-subtitle");
 
         nameField.setText("Người chơi " + (100 + random.nextInt(900)));
         nameField.setPromptText("Tên người chơi");
+
+        serverHostField.setText(System.getProperty(
+                "tienlen.server.host",
+                com.example.tienlen.client.ClientInstanceDetector.getLastServerHost()
+        ));
+        serverHostField.setPromptText("127.0.0.1 hoặc IP LAN máy chủ");
+
+        testConnectionButton.getStyleClass().add("field-button");
+        HBox hostField = new HBox(7, serverHostField, testConnectionButton);
+        HBox.setHgrow(serverHostField, Priority.ALWAYS);
 
         modeCombo.getItems().addAll("Bàn 4 người", "Bàn 3 người", "Bàn 2 người");
         modeCombo.setValue("Bàn 4 người");
@@ -58,8 +71,9 @@ public class LobbyView extends StackPane {
         form.setVgap(12);
         form.setAlignment(Pos.CENTER);
         addFormRow(form, 0, "Tên", nameField);
-        addFormRow(form, 1, "Số người", modeCombo);
-        addFormRow(form, 2, "Mã bàn", roomField);
+        addFormRow(form, 1, "IP RMI Server", hostField);
+        addFormRow(form, 2, "Số người", modeCombo);
+        addFormRow(form, 3, "Mã bàn", roomField);
 
         createRoomButton.getStyleClass().addAll("game-button", "primary-button");
         joinRoomButton.getStyleClass().addAll("game-button", "secondary-button");
@@ -74,12 +88,12 @@ public class LobbyView extends StackPane {
 
         statusLabel.getStyleClass().add("lobby-status");
         statusLabel.setWrapText(true);
-        statusLabel.setText("Sẵn sàng vào bàn");
+        statusLabel.setText("IP máy này: " + NetworkUtil.getLocalLanIp() + " — Sẵn sàng kết nối RMI");
 
         VBox panel = new VBox(16, title, subtitle, form, mainActions, quickJoinButton, statusLabel);
         panel.getStyleClass().add("lobby-panel");
         panel.setAlignment(Pos.CENTER);
-        panel.setMaxWidth(430);
+        panel.setMaxWidth(450);
         panel.setPadding(new Insets(26));
 
         getChildren().add(panel);
@@ -127,19 +141,17 @@ public class LobbyView extends StackPane {
         return roomIdField.getText().trim();
     }
 
-    /**
-     * Địa chỉ server được giữ ngoài giao diện để màn hình vào bàn luôn gọn.
-     * Có thể thay bằng tham số JVM -Dtienlen.server.host=x.x.x.x.
-     */
     public String getServerHost() {
-        return System.getProperty(
-                "tienlen.server.host",
-                com.example.tienlen.client.ClientInstanceDetector.getLastServerHost()
-        ).trim();
+        String host = serverHostField.getText().trim();
+        return host.isBlank() ? "127.0.0.1" : host;
     }
 
     public void setRoomId(String roomId) {
         roomIdField.setText(roomId);
+    }
+
+    public Button getTestConnectionButton() {
+        return testConnectionButton;
     }
 
     public Button getCreateRoomButton() {
@@ -170,7 +182,9 @@ public class LobbyView extends StackPane {
         createRoomButton.setDisable(busy);
         joinRoomButton.setDisable(busy);
         quickJoinButton.setDisable(busy);
+        testConnectionButton.setDisable(busy);
         nameField.setDisable(busy);
+        serverHostField.setDisable(busy);
         modeCombo.setDisable(busy);
         roomIdField.setDisable(busy);
         randomCodeButton.setDisable(busy);

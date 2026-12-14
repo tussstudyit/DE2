@@ -14,6 +14,10 @@
     <artifactId>server</artifactId>
     <packaging>jar</packaging>
 
+    <properties>
+        <server.main.class>com.example.tienlen.server.rmi.RmiServerApplication</server.main.class>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.example.tienlen</groupId>
@@ -34,7 +38,7 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.5.0</version>
                 <configuration>
-                    <mainClass>com.example.tienlen.server.ServerApplication</mainClass>
+                    <mainClass>${server.main.class}</mainClass>
                 </configuration>
             </plugin>
         </plugins>

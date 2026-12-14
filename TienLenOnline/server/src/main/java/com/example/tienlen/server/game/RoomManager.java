@@ -1,4 +1,4 @@
-package com.example.tienlen.server;
+package com.example.tienlen.server.game;
 
 import java.util.Collection;
 import java.util.Map;

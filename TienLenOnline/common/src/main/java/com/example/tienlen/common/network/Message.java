@@ -6,11 +6,16 @@ import java.io.Serializable;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
+/**
+ * Đối tượng thông điệp tuần tự hóa (Serializable) dùng để truyền trạng thái bàn chơi
+ * từ RMI Server về RMI Client thông qua RMI Callback.
+ */
 public class Message implements Serializable {
     private static final long serialVersionUID = 1L;
 
-    private String messageId = java.util.UUID.randomUUID().toString();
+    private String messageId = UUID.randomUUID().toString();
     private MessageType type;
     private String roomId;
     private String playerId;
@@ -108,7 +113,7 @@ public class Message implements Serializable {
     }
 
     public void setCards(List<Card> cards) {
-        this.cards = cards != null ? cards : new ArrayList<>();
+        this.cards = cards != null ? new ArrayList<>(cards) : new ArrayList<>();
     }
 
     public List<Player> getPlayers() {
@@ -116,7 +121,7 @@ public class Message implements Serializable {
     }
 
     public void setPlayers(List<Player> players) {
-        this.players = players != null ? players : new ArrayList<>();
+        this.players = players != null ? new ArrayList<>(players) : new ArrayList<>();
     }
 
     public int getMaxPlayers() {

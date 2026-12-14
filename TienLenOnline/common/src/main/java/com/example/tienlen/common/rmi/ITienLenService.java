@@ -7,65 +7,67 @@ import java.rmi.RemoteException;
 import java.util.List;
 
 /**
- * Interface Remote Service chính của hệ thống Tiến Lên Online qua Java RMI.
- * Cung cấp các phương thức gọi hàm từ xa cho các máy Client trong cùng mạng LAN kết nối vào.
+ * Interface Remote Service thuần Java RMI của hệ thống Tiến Lên Online.
+ * Một RMI Server quản lý toàn bộ phòng chơi, luật chơi và trạng thái ván bài;
+ * các máy Client trong mạng LAN / Hotspot điện thoại gọi phương thức từ xa qua RMI Registry.
  */
 public interface ITienLenService extends Remote {
     String SERVICE_NAME = "TienLenRmiService";
     int DEFAULT_RMI_PORT = 1099;
+    int DEFAULT_SERVICE_PORT = 1100;
 
     /**
-     * Đăng ký kết nối người chơi với Server qua RMI
-     * @param playerName Tên người chơi
-     * @param callback Đối tượng callback RMI để server gửi thông báo về client
-     * @return playerId duy nhất được server cấp phát
+     * Kiểm tra kết nối nhanh tới RMI Server (dùng để kiểm tra thông mạng LAN/Firewall).
+     */
+    String ping() throws RemoteException;
+
+    /**
+     * Đăng ký người chơi và cung cấp đối tượng RMI Callback để Server thông báo thời gian thực.
+     *
+     * @param playerName Tên hiển thị của người chơi
+     * @param callback   Đối tượng RMI Callback phía Client
+     * @return playerId duy nhất được Server cấp phát
      */
     String registerPlayer(String playerName, ITienLenClientCallback callback) throws RemoteException;
 
     /**
-     * Tạo phòng chơi mới
-     * @param roomId Mã phòng (6 chữ số) hoặc null để server tự sinh mã
-     * @param playerId ID người chơi tạo phòng
-     * @param maxPlayers Số người chơi tối đa (từ 2 đến 4 người theo đề bài)
+     * Tạo phòng chơi mới (2 đến 4 người).
      */
     void createRoom(String roomId, String playerId, int maxPlayers) throws RemoteException;
 
     /**
-     * Tham gia phòng chơi cụ thể hoặc ghép phòng nhanh
-     * @param roomId Mã phòng muốn vào (hoặc null/trống để tìm bàn nhanh phù hợp)
-     * @param playerId ID người chơi
-     * @param maxPlayers Số người mong muốn nếu phải tạo phòng mới khi ghép nhanh
+     * Tham gia phòng theo mã 6 chữ số hoặc ghép nhanh (roomId == null/rỗng).
      */
     void joinRoom(String roomId, String playerId, int maxPlayers) throws RemoteException;
 
     /**
-     * Bắt đầu ván đấu sớm khi đủ từ 2 người trở lên (dành cho chủ phòng)
+     * Chủ phòng bắt đầu ván đấu khi đã có từ 2 người trở lên.
      */
     void startGame(String roomId, String playerId) throws RemoteException;
 
     /**
-     * Đánh các lá bài được chọn ra giữa bàn
+     * Đánh các lá bài đã chọn ra giữa bàn.
      */
     void playCards(String roomId, String playerId, List<Card> cards) throws RemoteException;
 
     /**
-     * Bỏ lượt đánh trong vòng hiện tại
+     * Bỏ lượt trong vòng đánh hiện tại.
      */
     void passTurn(String roomId, String playerId) throws RemoteException;
 
     /**
-     * Rời khỏi phòng chơi
+     * Rời khỏi phòng chơi hiện tại.
      */
     void leaveRoom(String roomId, String playerId) throws RemoteException;
 
     /**
-     * Ngắt kết nối người chơi khỏi server
+     * Ngắt kết nối người chơi khỏi Server.
      */
     void disconnect(String playerId) throws RemoteException;
 
     /**
-     * Lấy các thông điệp sự kiện đang chờ của người chơi
-     * (Hỗ trợ đảm bảo 100% nhận tin nhắn kể cả khi tường lửa Windows Firewall trên máy Client chặn RMI callback)
+     * Lấy các sự kiện đang chờ của người chơi (vừa làm heartbeat, vừa dự phòng khi
+     * Windows Firewall trên máy Client chặn kết nối RMI Callback đi vào).
      */
     List<Message> pollEvents(String playerId) throws RemoteException;
 }

@@ -1,8 +1,11 @@
 package com.example.tienlen.client;
 
+import com.example.tienlen.client.network.rmi.RmiGameClient;
 import com.example.tienlen.client.ui.GameView;
 import com.example.tienlen.client.ui.LobbyView;
 import com.example.tienlen.common.model.Card;
+import com.example.tienlen.common.rmi.ITienLenService;
+import javafx.application.Platform;
 import javafx.scene.Parent;
 import javafx.scene.layout.StackPane;
 
@@ -15,23 +18,19 @@ import javafx.util.Duration;
 import com.example.tienlen.common.rule.CardCombinationType;
 import com.example.tienlen.common.rule.TienLenRule;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Điều khiển luồng ứng dụng Client: chuyển đổi giữa Lobby và Bàn chơi,
- * tự động kết nối Java RMI (mặc định 127.0.0.1:1099 hoặc IP mạng LAN), hỗ trợ mã bàn 6 số, nhận diện nước đi và gợi ý bài.
+ * Điều khiển luồng ứng dụng Client thuần Java RMI:
+ * chuyển đổi giữa Lobby và Bàn chơi, kết nối RMI bất đồng bộ không làm đơ giao diện.
  */
 public class GameController {
-    private static final String DEFAULT_HOST = System.getProperty("tienlen.server.host", "127.0.0.1");
-    private static final int DEFAULT_PORT = Integer.getInteger("tienlen.server.port", 1099);
-
     private final StackPane rootPane = new StackPane();
     private final LobbyView lobbyView = new LobbyView();
     private final GameView gameView = new GameView();
-    private final GameClient client = new GameClient();
+    private final RmiGameClient client = new RmiGameClient();
 
     private String currentRoomId;
     private String currentHostPlayerId;
@@ -65,9 +64,38 @@ public class GameController {
     }
 
     private void setupLobbyEvents() {
+        lobbyView.getTestConnectionButton().setOnAction(e -> handleTestConnection());
         lobbyView.getCreateRoomButton().setOnAction(e -> handleCreateRoom());
         lobbyView.getJoinRoomButton().setOnAction(e -> handleJoinRoom());
         lobbyView.getQuickJoinButton().setOnAction(e -> handleQuickJoin());
+    }
+
+    private void handleTestConnection() {
+        String host = lobbyView.getServerHost();
+        ClientInstanceDetector.saveLastServerHost(host);
+        lobbyView.setBusy(true);
+        lobbyView.setStatus("Đang kiểm tra kết nối RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT + "...");
+
+        Thread t = new Thread(() -> {
+            long start = System.currentTimeMillis();
+            try {
+                RmiGameClient.pingServer(host);
+                long elapsed = System.currentTimeMillis() - start;
+                Platform.runLater(() -> {
+                    lobbyView.setBusy(false);
+                    lobbyView.setStatus("Kết nối RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT
+                            + " thành công (" + elapsed + " ms)!");
+                });
+            } catch (Exception ex) {
+                String reason = RmiGameClient.formatRmiError(ex);
+                Platform.runLater(() -> {
+                    lobbyView.setBusy(false);
+                    lobbyView.setErrorStatus("Kiểm tra thất bại: " + reason);
+                });
+            }
+        }, "RmiClient-Ping");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void handleCreateRoom() {
@@ -92,21 +120,8 @@ public class GameController {
         currentRoomId = roomId;
         ClientInstanceDetector.saveLastRoomCode(currentRoomId);
 
-        String host = lobbyView.getServerHost();
-        ClientInstanceDetector.saveLastServerHost(host);
-
-        lobbyView.setBusy(true);
-        lobbyView.setStatus("Đang kết nối tới RMI Server (" + host + ")...");
-
-        try {
-            if (!client.isConnected()) {
-                client.connect(host, DEFAULT_PORT, name);
-            }
-            client.createRoom(currentRoomId, declaredPlayerCount);
-        } catch (Exception ex) {
-            lobbyView.setBusy(false);
-            lobbyView.setErrorStatus("Không thể kết nối tới RMI Server tại " + host + ": " + ex.getMessage() + ". Vui lòng kiểm tra ServerApplication đã chạy chưa.");
-        }
+        final String finalRoomId = currentRoomId;
+        connectAndExecuteAsync(name, () -> client.createRoom(finalRoomId, declaredPlayerCount));
     }
 
     private void handleJoinRoom() {
@@ -130,21 +145,8 @@ public class GameController {
         declaredPlayerCount = players;
         currentRoomId = roomId;
 
-        String host = lobbyView.getServerHost();
-        ClientInstanceDetector.saveLastServerHost(host);
-
-        lobbyView.setBusy(true);
-        lobbyView.setStatus("Đang kết nối tới RMI Server (" + host + ")...");
-
-        try {
-            if (!client.isConnected()) {
-                client.connect(host, DEFAULT_PORT, name);
-            }
-            client.joinRoom(currentRoomId, declaredPlayerCount);
-        } catch (Exception ex) {
-            lobbyView.setBusy(false);
-            lobbyView.setErrorStatus("Không thể kết nối tới RMI Server tại " + host + ": " + ex.getMessage() + ". Vui lòng kiểm tra ServerApplication đã chạy chưa.");
-        }
+        final String finalRoomId = currentRoomId;
+        connectAndExecuteAsync(name, () -> client.joinRoom(finalRoomId, declaredPlayerCount));
     }
 
     private void handleQuickJoin() {
@@ -159,21 +161,46 @@ public class GameController {
         declaredPlayerCount = players;
         currentRoomId = null;
 
+        connectAndExecuteAsync(name, () -> client.joinRoom(null, declaredPlayerCount));
+    }
+
+    /**
+     * Kết nối tới Java RMI Server trên luồng nền (không làm đơ giao diện JavaFX)
+     * rồi thực thi lệnh tạo/vào phòng.
+     */
+    private void connectAndExecuteAsync(String playerName, Runnable onConnectedAction) {
         String host = lobbyView.getServerHost();
         ClientInstanceDetector.saveLastServerHost(host);
-
         lobbyView.setBusy(true);
-        lobbyView.setStatus("Đang kết nối RMI và tìm bàn nhanh...");
+        lobbyView.setStatus("Đang kết nối Java RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT + "...");
 
-        try {
-            if (!client.isConnected()) {
-                client.connect(host, DEFAULT_PORT, name);
+        Thread connectThread = new Thread(() -> {
+            try {
+                boolean needReconnect = !client.isConnected()
+                        || !host.equals(client.getConnectedHost())
+                        || !playerName.equals(client.getMyPlayerName());
+                if (needReconnect) {
+                    client.connect(host, playerName);
+                }
+                Platform.runLater(() -> {
+                    lobbyView.setStatus("Đã kết nối RMI Server (" + host + "). Đang vào bàn...");
+                    onConnectedAction.run();
+                });
+            } catch (Exception ex) {
+                String reason = RmiGameClient.formatRmiError(ex);
+                Platform.runLater(() -> {
+                    lobbyView.setBusy(false);
+                    lobbyView.setErrorStatus("Không thể kết nối RMI: " + reason);
+                });
             }
-            client.joinRoom(null, declaredPlayerCount);
-        } catch (Exception ex) {
-            lobbyView.setBusy(false);
-            lobbyView.setErrorStatus("Không thể kết nối tới RMI Server tại " + host + ": " + ex.getMessage());
-        }
+        }, "RmiClient-Connect");
+        connectThread.setDaemon(true);
+        connectThread.start();
+    }
+
+    public void shutdown() {
+        stopClientTurnTimer();
+        client.disconnectSilent();
     }
 
     private void setupGameEvents() {

@@ -46,24 +46,32 @@ public class TienLenRmiIntegrationTest {
     static class MockRmiClient extends UnicastRemoteObject implements ITienLenClientCallback {
         final List<Message> inbox = new CopyOnWriteArrayList<>();
         final String name;
+        final boolean simulateBlockedCallback;
         String playerId;
         List<Card> hand = new ArrayList<>();
 
         public MockRmiClient(String name) throws RemoteException {
+            this(name, false);
+        }
+
+        public MockRmiClient(String name, boolean simulateBlockedCallback) throws RemoteException {
             super(0);
             this.name = name;
+            this.simulateBlockedCallback = simulateBlockedCallback;
             this.playerId = service.registerPlayer(name, this);
         }
 
         @Override
         public void onMessage(Message message) throws RemoteException {
+            if (simulateBlockedCallback) {
+                throw new RemoteException("Simulated Windows Firewall blocking inbound RMI callback");
+            }
             inbox.add(message);
         }
 
         Message waitFor(MessageType type, int timeoutSeconds) throws InterruptedException {
             long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
             while (System.currentTimeMillis() < deadline) {
-                // Kiểm tra tin nhắn nhận qua callback
                 for (int i = 0; i < inbox.size(); i++) {
                     Message m = inbox.get(i);
                     if (m != null && m.getType() == type) {
@@ -71,19 +79,20 @@ public class TienLenRmiIntegrationTest {
                         return m;
                     }
                 }
-                // Đồng thời thử poll nếu cần
-                try {
-                    List<Message> polled = service.pollEvents(playerId);
-                    for (Message pm : polled) {
-                        if (pm != null && pm.getType() == type) {
-                            return pm;
-                        } else if (pm != null) {
-                            inbox.add(pm);
+                if (simulateBlockedCallback) {
+                    try {
+                        List<Message> polled = service.pollEvents(playerId);
+                        for (Message pm : polled) {
+                            if (pm != null && pm.getType() == type) {
+                                return pm;
+                            } else if (pm != null) {
+                                inbox.add(pm);
+                            }
                         }
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
                 }
-                Thread.sleep(50);
+                Thread.sleep(40);
             }
             return null;
         }
@@ -100,58 +109,56 @@ public class TienLenRmiIntegrationTest {
     }
 
     @Test
-    public void testTwoPlayerRmiGameFlow() throws Exception {
+    public void testRmiPing() throws Exception {
+        String pong = service.ping();
+        assertNotNull(pong);
+        assertTrue(pong.startsWith("PONG|RMI|"), "Ping RMI phải phản hồi hợp lệ");
+    }
+
+    @Test
+    public void testTwoPlayerRmiGameFlowWithDirectCallback() throws Exception {
         MockRmiClient c1 = new MockRmiClient("AliceRMI");
         MockRmiClient c2 = new MockRmiClient("BobRMI");
 
         try {
-            // Alice tạo phòng 2 người
             String roomId = "RMI2P1";
             service.createRoom(roomId, c1.playerId, 2);
 
             Message rInfo = c1.waitFor(MessageType.ROOM_INFO, 2);
-            assertNotNull(rInfo, "Alice phải nhận ROOM_INFO sau khi tạo phòng RMI");
+            assertNotNull(rInfo, "Alice phải nhận ROOM_INFO qua RMI Callback");
 
-            // Bob vào phòng 2 người
             service.joinRoom(roomId, c2.playerId, 2);
 
-            // Vì đủ 2 người, server tự động bắt đầu ván
             Message s1 = c1.waitFor(MessageType.GAME_STARTED, 3);
             Message s2 = c2.waitFor(MessageType.GAME_STARTED, 3);
 
-            assertNotNull(s1, "Alice phải nhận GAME_STARTED qua RMI");
-            assertNotNull(s2, "Bob phải nhận GAME_STARTED qua RMI");
+            assertNotNull(s1, "Alice phải nhận GAME_STARTED qua RMI Callback");
+            assertNotNull(s2, "Bob phải nhận GAME_STARTED qua RMI Callback");
 
-            // Kiểm tra tự động chia 13 lá
             assertEquals(13, s1.getCards().size());
             assertEquals(13, s2.getCards().size());
             c1.hand = s1.getCards();
             c2.hand = s2.getCards();
 
-            // Xác định người đi đầu
             String turnPlayerId = s1.getCurrentTurnPlayerId();
             assertNotNull(turnPlayerId);
             MockRmiClient first = turnPlayerId.equals(c1.playerId) ? c1 : c2;
             MockRmiClient second = first == c1 ? c2 : c1;
 
-            // Nhận cảnh báo lượt đánh
             Message alert = first.waitFor(MessageType.TURN_ALERT, 2);
-            assertNotNull(alert, "Người đi đầu phải nhận TURN_ALERT qua RMI");
+            assertNotNull(alert, "Người đi đầu phải nhận TURN_ALERT qua RMI Callback");
 
-            // Đánh 1 lá bài
             Card toPlay = first.hand.get(0);
             service.playCards(roomId, first.playerId, List.of(toPlay));
 
-            // Cả 2 nhận ROUND_UPDATE qua RMI
             Message up1 = first.waitFor(MessageType.ROUND_UPDATE, 2);
             Message up2 = second.waitFor(MessageType.ROUND_UPDATE, 2);
 
-            assertNotNull(up1, "Người 1 nhận ROUND_UPDATE");
-            assertNotNull(up2, "Người 2 nhận ROUND_UPDATE");
+            assertNotNull(up1);
+            assertNotNull(up2);
             assertEquals(1, up1.getCards().size());
             assertEquals(toPlay.displayText(), up1.getCards().get(0).displayText());
             assertEquals(second.playerId, up1.getCurrentTurnPlayerId());
-
         } finally {
             c1.close();
             c2.close();
@@ -174,7 +181,6 @@ public class TienLenRmiIntegrationTest {
             service.joinRoom(roomId, c3.playerId, 4);
             service.joinRoom(roomId, c4.playerId, 4);
 
-            // Đủ 4 người -> Game started
             Message s1 = c1.waitFor(MessageType.GAME_STARTED, 3);
             Message s2 = c2.waitFor(MessageType.GAME_STARTED, 3);
             Message s3 = c3.waitFor(MessageType.GAME_STARTED, 3);
@@ -199,6 +205,33 @@ public class TienLenRmiIntegrationTest {
     }
 
     @Test
+    public void testBlockedClientCallbackDoesNotBlockServerOrOtherPlayers() throws Exception {
+        MockRmiClient normalClient = new MockRmiClient("NormalLap", false);
+        MockRmiClient firewalledClient = new MockRmiClient("FirewalledLap", true);
+
+        try {
+            String roomId = "RMIFW1";
+            service.createRoom(roomId, normalClient.playerId, 2);
+            assertNotNull(normalClient.waitFor(MessageType.ROOM_INFO, 2));
+
+            service.joinRoom(roomId, firewalledClient.playerId, 2);
+
+            // Máy bình thường nhận GAME_STARTED tức thì qua Callback
+            Message sNormal = normalClient.waitFor(MessageType.GAME_STARTED, 2);
+            // Máy bị Firewall chặn Callback vẫn nhận đầy đủ qua pollEvents dự phòng
+            Message sFirewalled = firewalledClient.waitFor(MessageType.GAME_STARTED, 2);
+
+            assertNotNull(sNormal, "Máy bình thường không được bị ảnh hưởng bởi máy bật Firewall");
+            assertNotNull(sFirewalled, "Máy bật Firewall phải nhận được bài qua pollEvents dự phòng");
+            assertEquals(13, sNormal.getCards().size());
+            assertEquals(13, sFirewalled.getCards().size());
+        } finally {
+            normalClient.close();
+            firewalledClient.close();
+        }
+    }
+
+    @Test
     public void testRmiErrorHandling() throws Exception {
         MockRmiClient c1 = new MockRmiClient("ErrUserA");
         MockRmiClient c2 = new MockRmiClient("ErrUserB");
@@ -208,13 +241,11 @@ public class TienLenRmiIntegrationTest {
             service.createRoom(roomId, c1.playerId, 4);
             assertNotNull(c1.waitFor(MessageType.ROOM_INFO, 2));
 
-            // Trùng phòng
             service.createRoom(roomId, c2.playerId, 4);
             Message err = c2.waitFor(MessageType.ERROR_MSG, 2);
             assertNotNull(err);
             assertTrue(err.getPayload().contains("đã tồn tại"));
 
-            // Vào phòng không tồn tại
             service.joinRoom("NON_EXIST", c2.playerId, 4);
             Message notFound = c2.waitFor(MessageType.ERROR_MSG, 2);
             assertNotNull(notFound);

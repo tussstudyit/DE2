@@ -1,4 +1,4 @@
-package com.example.tienlen.server;
+package com.example.tienlen.server.game;
 
 import com.example.tienlen.common.model.Card;
 import com.example.tienlen.common.model.Deck;
