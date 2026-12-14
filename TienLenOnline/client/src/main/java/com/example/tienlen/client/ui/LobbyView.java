@@ -40,11 +40,9 @@ public class LobbyView extends StackPane {
         nameField.setText("Người chơi " + (100 + random.nextInt(900)));
         nameField.setPromptText("Tên người chơi");
 
-        serverHostField.setText(System.getProperty(
-                "tienlen.server.host",
-                com.example.tienlen.client.ClientInstanceDetector.getLastServerHost()
-        ));
-        serverHostField.setPromptText("127.0.0.1 hoặc IP LAN máy chủ");
+        String localLanIp = NetworkUtil.getLocalLanIp();
+        serverHostField.setText(resolveDefaultServerHost(localLanIp));
+        serverHostField.setPromptText("Nhập IP LAN máy chủ (vd: " + localLanIp + ")");
 
         testConnectionButton.getStyleClass().add("field-button");
         HBox hostField = new HBox(7, serverHostField, testConnectionButton);
@@ -88,7 +86,7 @@ public class LobbyView extends StackPane {
 
         statusLabel.getStyleClass().add("lobby-status");
         statusLabel.setWrapText(true);
-        statusLabel.setText("IP máy này: " + NetworkUtil.getLocalLanIp() + " — Sẵn sàng kết nối RMI");
+        statusLabel.setText("IP máy này: " + localLanIp + " — Sẵn sàng kết nối RMI");
 
         VBox panel = new VBox(16, title, subtitle, form, mainActions, quickJoinButton, statusLabel);
         panel.getStyleClass().add("lobby-panel");
@@ -143,7 +141,30 @@ public class LobbyView extends StackPane {
 
     public String getServerHost() {
         String host = serverHostField.getText().trim();
-        return host.isBlank() ? "127.0.0.1" : host;
+        return host.isBlank() ? NetworkUtil.getLocalLanIp() : host;
+    }
+
+    private String resolveDefaultServerHost(String localLanIp) {
+        String propHost = System.getProperty("tienlen.server.host");
+        if (propHost != null && !propHost.isBlank()) {
+            return propHost.trim();
+        }
+        String lastHost = com.example.tienlen.client.ClientInstanceDetector.getLastServerHost();
+        if (lastHost != null && !lastHost.isBlank()
+                && !"127.0.0.1".equals(lastHost)
+                && !"localhost".equalsIgnoreCase(lastHost)
+                && isSameSubnet(lastHost, localLanIp)) {
+            return lastHost;
+        }
+        return localLanIp;
+    }
+
+    private boolean isSameSubnet(String ip1, String ip2) {
+        if (ip1 == null || ip2 == null) return false;
+        int dot1 = ip1.lastIndexOf('.');
+        int dot2 = ip2.lastIndexOf('.');
+        if (dot1 <= 0 || dot2 <= 0) return false;
+        return ip1.substring(0, dot1).equals(ip2.substring(0, dot2));
     }
 
     public void setRoomId(String roomId) {
