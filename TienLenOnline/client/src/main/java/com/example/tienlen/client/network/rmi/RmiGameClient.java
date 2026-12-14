@@ -1,7 +1,9 @@
 package com.example.tienlen.client.network.rmi;
 
+import com.example.tienlen.client.network.GameClientTransport;
 import com.example.tienlen.common.model.Card;
 import com.example.tienlen.common.network.Message;
+import com.example.tienlen.common.network.NetworkProtocol;
 import com.example.tienlen.common.network.NetworkUtil;
 import com.example.tienlen.common.rmi.ITienLenClientCallback;
 import com.example.tienlen.common.rmi.ITienLenService;
@@ -27,7 +29,7 @@ import java.util.function.Consumer;
  * - Thực thi các lời gọi từ xa trên luồng nền (không làm đơ giao diện JavaFX).
  * - Nhận thông báo tức thì qua RMI Callback + có luồng Poller/Heartbeat dự phòng chống Firewall.
  */
-public class RmiGameClient {
+public class RmiGameClient implements GameClientTransport {
     private static final int MAX_TRACKED_MSG_IDS = 2000;
     private static final long POLL_INTERVAL_CALLBACK_OK_MS = 350L;
     private static final long POLL_INTERVAL_FALLBACK_MS = 100L;
@@ -76,6 +78,12 @@ public class RmiGameClient {
         return remote.ping();
     }
 
+    @Override
+    public NetworkProtocol getProtocol() {
+        return NetworkProtocol.RMI;
+    }
+
+    @Override
     public void connect(String host, String playerName) throws Exception {
         connect(host, ITienLenService.DEFAULT_RMI_PORT, playerName);
     }

@@ -1,10 +1,12 @@
 package com.example.tienlen.client;
 
+import com.example.tienlen.client.network.GameClientTransport;
 import com.example.tienlen.client.network.rmi.RmiGameClient;
+import com.example.tienlen.client.network.tcp.TcpGameClient;
 import com.example.tienlen.client.ui.GameView;
 import com.example.tienlen.client.ui.LobbyView;
 import com.example.tienlen.common.model.Card;
-import com.example.tienlen.common.rmi.ITienLenService;
+import com.example.tienlen.common.network.NetworkProtocol;
 import javafx.application.Platform;
 import javafx.scene.Parent;
 import javafx.scene.layout.StackPane;
@@ -23,14 +25,14 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Điều khiển luồng ứng dụng Client thuần Java RMI:
- * chuyển đổi giữa Lobby và Bàn chơi, kết nối RMI bất đồng bộ không làm đơ giao diện.
+ * Điều khiển luồng ứng dụng Client hỗ trợ cả Java RMI (1099) và TCP Socket (8888):
+ * chuyển đổi giữa Lobby và Bàn chơi, kết nối bất đồng bộ không làm đơ giao diện.
  */
 public class GameController {
     private final StackPane rootPane = new StackPane();
     private final LobbyView lobbyView = new LobbyView();
     private final GameView gameView = new GameView();
-    private final RmiGameClient client = new RmiGameClient();
+    private GameClientTransport client = new RmiGameClient();
 
     private String currentRoomId;
     private String currentHostPlayerId;
@@ -72,19 +74,23 @@ public class GameController {
 
     private void handleTestConnection() {
         String host = lobbyView.getServerHost();
+        NetworkProtocol preferred = lobbyView.getSelectedProtocol();
         ClientInstanceDetector.saveLastServerHost(host);
         lobbyView.setBusy(true);
-        lobbyView.setStatus("Đang kiểm tra kết nối RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT + "...");
+        String targetLabel = preferred != null
+                ? preferred.getDisplayName() + " (" + host + ":" + preferred.getDefaultPort() + ")"
+                : "Server RMI / TCP tại " + host;
+        lobbyView.setStatus("Đang kiểm tra kết nối " + targetLabel + "...");
 
         Thread t = new Thread(() -> {
             long start = System.currentTimeMillis();
             try {
-                RmiGameClient.pingServer(host);
+                NetworkProtocol detected = probeServerProtocol(host, preferred);
                 long elapsed = System.currentTimeMillis() - start;
                 Platform.runLater(() -> {
                     lobbyView.setBusy(false);
-                    lobbyView.setStatus("Kết nối RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT
-                            + " thành công (" + elapsed + " ms)!");
+                    lobbyView.setStatus("Kết nối " + detected.getDisplayName() + " tới "
+                            + host + ":" + detected.getDefaultPort() + " thành công (" + elapsed + " ms)!");
                 });
             } catch (Exception ex) {
                 String reason = RmiGameClient.formatRmiError(ex);
@@ -93,7 +99,7 @@ public class GameController {
                     lobbyView.setErrorStatus("Kiểm tra thất bại: " + reason);
                 });
             }
-        }, "RmiClient-Ping");
+        }, "Client-Ping");
         t.setDaemon(true);
         t.start();
     }
@@ -165,37 +171,80 @@ public class GameController {
     }
 
     /**
-     * Kết nối tới Java RMI Server trên luồng nền (không làm đơ giao diện JavaFX)
-     * rồi thực thi lệnh tạo/vào phòng.
+     * Kết nối tới Server (Java RMI hoặc TCP Socket) trên luồng nền để không đơ giao diện JavaFX,
+     * sau đó thực thi lệnh tạo/vào phòng.
      */
     private void connectAndExecuteAsync(String playerName, Runnable onConnectedAction) {
         String host = lobbyView.getServerHost();
+        NetworkProtocol preferred = lobbyView.getSelectedProtocol();
         ClientInstanceDetector.saveLastServerHost(host);
         lobbyView.setBusy(true);
-        lobbyView.setStatus("Đang kết nối Java RMI tới " + host + ":" + ITienLenService.DEFAULT_RMI_PORT + "...");
+        lobbyView.setStatus("Đang kết nối " + (preferred != null ? preferred.getDisplayName() : "RMI / TCP")
+                + " tới " + host + "...");
 
         Thread connectThread = new Thread(() -> {
             try {
-                boolean needReconnect = !client.isConnected()
+                NetworkProtocol activeProtocol = probeServerProtocol(host, preferred);
+
+                boolean protocolChanged = client.getProtocol() != activeProtocol;
+                boolean needReconnect = protocolChanged
+                        || !client.isConnected()
                         || !host.equals(client.getConnectedHost())
                         || !playerName.equals(client.getMyPlayerName());
+
                 if (needReconnect) {
+                    if (client.isConnected()) {
+                        client.disconnectSilent();
+                    }
+                    if (protocolChanged) {
+                        client = (activeProtocol == NetworkProtocol.TCP)
+                                ? new TcpGameClient()
+                                : new RmiGameClient();
+                        setupClientCallbacks();
+                    }
                     client.connect(host, playerName);
                 }
+
                 Platform.runLater(() -> {
-                    lobbyView.setStatus("Đã kết nối RMI Server (" + host + "). Đang vào bàn...");
+                    lobbyView.setStatus("Đã kết nối " + activeProtocol.getDisplayName()
+                            + " (" + host + ":" + activeProtocol.getDefaultPort() + "). Đang vào bàn...");
                     onConnectedAction.run();
                 });
             } catch (Exception ex) {
                 String reason = RmiGameClient.formatRmiError(ex);
                 Platform.runLater(() -> {
                     lobbyView.setBusy(false);
-                    lobbyView.setErrorStatus("Không thể kết nối RMI: " + reason);
+                    lobbyView.setErrorStatus("Không thể kết nối Server: " + reason);
                 });
             }
-        }, "RmiClient-Connect");
+        }, "Client-Connect");
         connectThread.setDaemon(true);
         connectThread.start();
+    }
+
+    private NetworkProtocol probeServerProtocol(String host, NetworkProtocol preferred) throws Exception {
+        if (preferred == NetworkProtocol.RMI) {
+            RmiGameClient.pingServer(host);
+            return NetworkProtocol.RMI;
+        }
+        if (preferred == NetworkProtocol.TCP) {
+            TcpGameClient.pingServer(host);
+            return NetworkProtocol.TCP;
+        }
+        // Chế độ Tự động: ưu tiên thử RMI (1099), nếu không có thì thử TCP (8888)
+        try {
+            RmiGameClient.pingServer(host);
+            return NetworkProtocol.RMI;
+        } catch (Exception rmiErr) {
+            try {
+                TcpGameClient.pingServer(host);
+                return NetworkProtocol.TCP;
+            } catch (Exception tcpErr) {
+                throw new IllegalStateException(
+                        "Không tìm thấy Server RMI (1099) hoặc TCP (8888) tại " + host
+                                + ". Hãy kiểm tra Server đã bật và Firewall đã mở chưa.");
+            }
+        }
     }
 
     public void shutdown() {

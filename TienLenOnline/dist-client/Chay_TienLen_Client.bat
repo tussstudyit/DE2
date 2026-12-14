@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Tien Len Online - Java RMI Client
+title Tien Len Online - RMI & TCP Client
 cd /d "%~dp0"
 
 where java >nul 2>nul
@@ -11,7 +11,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Dang khoi dong Tien Len Online Client ^(Java RMI^)...
+echo Dang khoi dong Tien Len Online Client ^(Java RMI / TCP Socket^)...
 java -Dfile.encoding=UTF-8 --module-path "%~dp0libs" --add-modules javafx.controls,javafx.graphics,javafx.base -cp "%~dp0libs\*" com.example.tienlen.client.ClientLauncher
 
 if errorlevel 1 (

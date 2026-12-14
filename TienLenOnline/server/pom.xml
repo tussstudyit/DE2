@@ -43,4 +43,19 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <id>rmi</id>
+            <properties>
+                <server.main.class>com.example.tienlen.server.rmi.RmiServerApplication</server.main.class>
+            </properties>
+        </profile>
+        <profile>
+            <id>tcp</id>
+            <properties>
+                <server.main.class>com.example.tienlen.server.tcp.TcpServerApplication</server.main.class>
+            </properties>
+        </profile>
+    </profiles>
 </project>

@@ -1,5 +1,6 @@
 package com.example.tienlen.common.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.io.Serializable;
 import java.util.Objects;
 
@@ -33,6 +34,7 @@ public class Card implements Comparable<Card>, Serializable {
         this.suit = suit;
     }
 
+    @JsonIgnore
     public int getRankValue() {
         if (rank == null) return 0;
         return switch (rank.toUpperCase()) {
@@ -53,6 +55,7 @@ public class Card implements Comparable<Card>, Serializable {
         };
     }
 
+    @JsonIgnore
     public int getSuitValue() {
         if (suit == null) return 0;
         return switch (suit) {
@@ -64,14 +67,17 @@ public class Card implements Comparable<Card>, Serializable {
         };
     }
 
+    @JsonIgnore
     public boolean isHeo() {
         return getRankValue() == 15;
     }
 
+    @JsonIgnore
     public boolean isBlackHeo() {
         return isHeo() && (getSuitValue() == 1 || getSuitValue() == 2);
     }
 
+    @JsonIgnore
     public boolean isRedHeo() {
         return isHeo() && (getSuitValue() == 3 || getSuitValue() == 4);
     }

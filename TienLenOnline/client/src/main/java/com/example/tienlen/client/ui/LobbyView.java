@@ -1,5 +1,6 @@
 package com.example.tienlen.client.ui;
 
+import com.example.tienlen.common.network.NetworkProtocol;
 import com.example.tienlen.common.network.NetworkUtil;
 import java.util.Random;
 import javafx.geometry.Insets;
@@ -14,11 +15,14 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
-/** Màn hình sảnh chờ thuần Java RMI, tối ưu kết nối LAN / Hotspot điện thoại (2-4 laptop). */
+/** Màn hình sảnh chờ hỗ trợ Java RMI và TCP Socket, tối ưu mạng LAN / Hotspot điện thoại. */
 public class LobbyView extends StackPane {
+    private static final String AUTO_PROTOCOL_LABEL = "Tự động (RMI / TCP)";
+
     private final TextField nameField = new TextField();
     private final TextField serverHostField = new TextField();
     private final Button testConnectionButton = new Button("Thử");
+    private final ComboBox<String> protocolCombo = new ComboBox<>();
     private final ComboBox<String> modeCombo = new ComboBox<>();
     private final TextField roomIdField = new TextField();
     private final Button randomCodeButton = new Button("Đổi mã");
@@ -34,7 +38,7 @@ public class LobbyView extends StackPane {
 
         Label title = new Label("Tiến Lên Online");
         title.getStyleClass().add("lobby-title");
-        Label subtitle = new Label("Java RMI — Mạng LAN / Hotspot điện thoại");
+        Label subtitle = new Label("Java RMI & TCP Socket — Mạng LAN / Hotspot");
         subtitle.getStyleClass().add("lobby-subtitle");
 
         nameField.setText("Người chơi " + (100 + random.nextInt(900)));
@@ -47,6 +51,14 @@ public class LobbyView extends StackPane {
         testConnectionButton.getStyleClass().add("field-button");
         HBox hostField = new HBox(7, serverHostField, testConnectionButton);
         HBox.setHgrow(serverHostField, Priority.ALWAYS);
+
+        protocolCombo.getItems().addAll(
+                AUTO_PROTOCOL_LABEL,
+                NetworkProtocol.RMI.toString(),
+                NetworkProtocol.TCP.toString()
+        );
+        protocolCombo.setValue(AUTO_PROTOCOL_LABEL);
+        protocolCombo.setMaxWidth(Double.MAX_VALUE);
 
         modeCombo.getItems().addAll("Bàn 4 người", "Bàn 3 người", "Bàn 2 người");
         modeCombo.setValue("Bàn 4 người");
@@ -69,9 +81,10 @@ public class LobbyView extends StackPane {
         form.setVgap(12);
         form.setAlignment(Pos.CENTER);
         addFormRow(form, 0, "Tên", nameField);
-        addFormRow(form, 1, "IP RMI Server", hostField);
-        addFormRow(form, 2, "Số người", modeCombo);
-        addFormRow(form, 3, "Mã bàn", roomField);
+        addFormRow(form, 1, "IP Server", hostField);
+        addFormRow(form, 2, "Giao thức", protocolCombo);
+        addFormRow(form, 3, "Số người", modeCombo);
+        addFormRow(form, 4, "Mã bàn", roomField);
 
         createRoomButton.getStyleClass().addAll("game-button", "primary-button");
         joinRoomButton.getStyleClass().addAll("game-button", "secondary-button");
@@ -86,7 +99,7 @@ public class LobbyView extends StackPane {
 
         statusLabel.getStyleClass().add("lobby-status");
         statusLabel.setWrapText(true);
-        statusLabel.setText("IP máy này: " + localLanIp + " — Sẵn sàng kết nối RMI");
+        statusLabel.setText("IP máy này: " + localLanIp + " — Sẵn sàng kết nối RMI / TCP");
 
         VBox panel = new VBox(16, title, subtitle, form, mainActions, quickJoinButton, statusLabel);
         panel.getStyleClass().add("lobby-panel");
@@ -119,6 +132,20 @@ public class LobbyView extends StackPane {
 
     public void setPlayerName(String name) {
         nameField.setText(name);
+    }
+
+    /**
+     * Trả về giao thức người dùng chọn, hoặc null nếu đang để chế độ Tự động (RMI / TCP).
+     */
+    public NetworkProtocol getSelectedProtocol() {
+        String selected = protocolCombo.getValue();
+        if (selected == null || AUTO_PROTOCOL_LABEL.equals(selected)) {
+            return null;
+        }
+        if (selected.contains("TCP")) {
+            return NetworkProtocol.TCP;
+        }
+        return NetworkProtocol.RMI;
     }
 
     public int getPlayerCount() {
@@ -206,6 +233,7 @@ public class LobbyView extends StackPane {
         testConnectionButton.setDisable(busy);
         nameField.setDisable(busy);
         serverHostField.setDisable(busy);
+        protocolCombo.setDisable(busy);
         modeCombo.setDisable(busy);
         roomIdField.setDisable(busy);
         randomCodeButton.setDisable(busy);

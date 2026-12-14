@@ -28,7 +28,7 @@ public class Main extends Application {
         String titleSuffix = (initialPlayerName != null && !initialPlayerName.isBlank())
                 ? " [" + initialPlayerName + "]"
                 : "";
-        stage.setTitle("Tiến Lên Miền Nam Online - Java RMI" + titleSuffix);
+        stage.setTitle("Tiến Lên Miền Nam Online - RMI & TCP" + titleSuffix);
         stage.setMinWidth(980);
         stage.setMinHeight(680);
         stage.setScene(scene);
